@@ -282,6 +282,44 @@ def validate_markdown_record(body, screenshot_paths):
         raise MrError("MR description must contain a screenshot Markdown image or use --screenshot")
 
 
+CLAIM_WORDS = (
+    "已验证", "已通过", "验证通过", "已确认", "正常启动", "正常工作",
+    "实测通过", "已实测", "已修复并验证", "已联调",
+)
+CLAIM_NEGATIONS = (
+    "未验证", "待验证", "待ota", "待 ota", "未实测", "未做", "待复测",
+    "推测", "未确认", "未跑",
+)
+CLAIM_EVIDENCE = re.compile(
+    r"(证据[:：]|`[^`]+`|hilog|hdc\s|adb\s|CI\b|https?://|\S+\.(?:cpp|h|log|png|txt|json|zip|xlsx))",
+    re.I,
+)
+
+
+def check_claims(detail):
+    """拒绝「没证据的验证结论」。
+
+    2026-12-06 的 HFP 修复在 MR 正文写了「设备替换库后蓝牙服务正常启动」，
+    实际十分钟后 bluetooth_service 就 cppcrash 了。空口结论进 commit，会让后来的人
+    把未验证的改动当成已验证。
+    """
+    lines = detail.splitlines()
+    for idx, line in enumerate(lines):
+        if not any(word in line for word in CLAIM_WORDS):
+            continue
+        low = line.lower()
+        if any(word in low for word in CLAIM_NEGATIONS):
+            continue
+        # 证据可以写在同一行，也可以写在紧随其后的两行内（`证据: ...`）。
+        window = lines[idx:idx + 3]
+        if any(CLAIM_EVIDENCE.search(item) for item in window):
+            continue
+        raise MrError(
+            "验证类断言缺少可复核证据：" + line.strip() + "\n"
+            "  同行或下一行补 `证据: <命令输出/日志路径/CI 链接>`，或改写为「未验证 / 待 OTA」。"
+        )
+
+
 def validate_message(subject, body, files, screenshot_paths=None):
     screenshot_paths = screenshot_paths or []
     title_info = parse_title(subject)
@@ -300,6 +338,7 @@ def validate_message(subject, body, files, screenshot_paths=None):
         raise MrError("Commit body must explain the reason after '具体:'")
     if len(detail) < 8:
         raise MrError("Commit detail after '具体:' is too short to explain the reason")
+    check_claims(detail)
     if markdown_record:
         validate_markdown_record(body, screenshot_paths)
     return related
