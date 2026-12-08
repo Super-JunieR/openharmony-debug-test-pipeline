@@ -4,6 +4,37 @@
 
 ## [Unreleased]
 
+## [1.12.6] - 2026-12-08
+
+**演示模式改为 OTA 全程真刷，取消 lane 回放档。**
+
+### 变更
+
+- `skills/openharmony-demo-loop/SKILL.md`：硬边界第 3 条从「OTA 三证据回放（lane a）」改写为
+  「OTA 全程真刷：投递 → `write_updater` → `reboot updater` → 有界重连 → 读 `updater_result` → 升级后回归」；
+  时间轴 ota 段 3:20→2:50（实测 2:45）、regression 4:10→5:40、done 4:40→6:10；
+  降级矩阵新增「包与设备版本不匹配」一行。
+- `docs/演示模式.md`：真跑/替身清单、时间轴、裁员线、口播、彩排记录同步为真刷口径。
+- `scripts/demo/democtl.py`：`--lane` 降级为记录标签，状态卡不再显示 lane a/b/c。
+- `scripts/demo/cases/mr260.json`：`ota.evidence` 归档实刷证据，note 写明步骤与实测值。
+
+### 修复
+
+- `scripts/demo/deploy_fix.py`：新增 HAP 分支（`install -r` + `bm dump` codePath + 落盘 sha256 校验）；
+  新增 `hdc_host_path()`，把 WSL 路径换算成 hdc 认得的 Windows 路径；
+  设备侧命令去掉单引号与正则（Windows hdc 会把它们切坏，实测 `sh: no closing quote`）。
+- `scripts/demo/regression_fast.py:267`：单帧截图分支引用未定义变量 `tag` → 改 `shot_tag`；
+  该 NameError 发生在写 `--json-out` 之前，会整份丢掉证据 JSON。
+- `scripts/demo/cases/mr260.json`：报告与升级包路径从 `Desktop\pack` 迁到 `/home/cx/pack`。
+- `.gitignore`：忽略 `release/`（npm pack 产物）。
+
+### 实测（2026-12-08，SN 150100424a5444345206517525298929）
+
+- 九阶段含真刷全程 4:44；OTA 投递 791533123 B / 33s（24 MB/s）、`install_time=77.65`、
+  `updater_result` = pass、`reboot updater` 后 119s 回连、写入 9 个分区、`model` → `DH-76BC-HL4`。
+- 升级后原失败项回归 PASS 1/1（28.4s）。
+- 包内不含 product 分区，故 `const.product.software.version` 升级后仍为 1.4.0。
+
 ## [1.11.3] - 2026-12-02
 
 **退避机制的真机验证修复（1.11.2 的配套）。**
