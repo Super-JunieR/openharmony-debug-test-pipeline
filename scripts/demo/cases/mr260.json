@@ -5,14 +5,14 @@
     "total_s": 600
   },
   "report": {
-    "path": "/mnt/c/Users/super_JunieR/Desktop/pack/ActsAceEngineNativeAPI20Test",
+    "path": "/home/cx/pack/ActsAceEngineNativeAPI20Test",
     "expect": {
       "total": 929,
       "passed": 928,
       "failed": 1,
       "modules": 1
     },
-    "note": "第一次跑出来的失败报告，随演示包一起放在 C:\\Users\\super_JunieR\\Desktop\\pack；原件仍在 /mnt/d/ohos/ai-presentation-demo/01-案例报告/ActsAceEngineNativeAPI20Test。"
+    "note": "第一次跑出来的失败报告，随演示包一起放在 /home/cx/pack；原件仍在 /mnt/d/ohos/ai-presentation-demo/01-案例报告/ActsAceEngineNativeAPI20Test。"
   },
   "triage": {
     "roots": [
@@ -55,16 +55,16 @@
     "note": "修复件推入设备后，只跑原失败项；派生 __demoCase 描述符缩范围，判定仍是全通过才 PASS。不通过就不许进门禁。"
   },
   "gate": {
-    "package": "/mnt/c/Users/super_JunieR/Desktop/pack/updater_full.zip",
+    "package": "/home/cx/pack/updater_full.zip",
     "package_bytes": 791533123,
     "package_sha256": "6f04fbe75cb32823e8a0c2d887dd9e2b29f4a8c1e66f15eef551ea6b7c210c7e",
-    "note": "演示默认升级包（用户提供，置于 C:\\Users\\super_JunieR\\Desktop\\pack）。version_list 含 OpenHarmony 6.1.0.35 / 6.1.0.31 / 1.5.0 / 1.4.0 / 1.3.0，board a333_newpines；真实刷机前必须用 ota_preflight.sh --device-serial 做版本交叉校验。"
+    "note": "演示默认升级包（用户提供，置于 /home/cx/pack）。version_list 含 OpenHarmony 6.1.0.35 / 6.1.0.31 / 1.5.0 / 1.4.0 / 1.3.0，board a333_newpines；真实刷机前必须用 ota_preflight.sh --device-serial 做版本交叉校验。"
   },
   "ota": {
     "profile": "a333-2g-primary-standby",
     "evidence": [],
     "note": "使用本次实际 OTA 证据；源版本不匹配时只做预检 + 三证据回放",
-    "package": "/mnt/c/Users/super_JunieR/Desktop/pack/updater_full.zip"
+    "package": "/home/cx/pack/updater_full.zip"
   },
   "regression": {
     "module": "ActsAceEngineNativeAPI20Test",
@@ -94,7 +94,7 @@
       "budget_s": 60,
       "provenance": "live",
       "say_mgr": "修复输入法单击 Shift 切换语言的问题。",
-      "command": "python3 scripts/demo/deploy_fix.py --build <修复件> --device <SN>（HAP 走 hdc install -r）"
+      "command": "python3 scripts/demo/deploy_fix.py --build <修复件> --device <SN>（按后缀分流：.hap → hdc install -r + 校验落盘 sha256；.z.so → 推送 + 重启）"
     },
     "mr": {
       "title": "查看 MR260（历史修复）",
@@ -127,7 +127,7 @@
       "budget_s": 60,
       "provenance": "live",
       "say_mgr": "设备由门禁固件的硬件类型匹配，不按名称固定。",
-      "command": "bash skills/openharmony-ota-upgrade/scripts/ota_preflight.sh \"/mnt/c/Users/super_JunieR/Desktop/pack/updater_full.zip\" --device-serial <SN>"
+      "command": "bash skills/openharmony-ota-upgrade/scripts/ota_preflight.sh \"/home/cx/pack/updater_full.zip\" --device-serial <SN>"
     },
     "regression": {
       "title": "重跑原失败项",

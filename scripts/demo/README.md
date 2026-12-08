@@ -14,7 +14,7 @@
 | 阶段 | 谁在执行 | 来源标记 |
 | --- | --- | --- |
 | report / triage | `skills/openharmony-test-report-triage/scripts/*`（真解析） | `live` |
-| fix | `deploy_fix.py`（`.z.so`）／`hdc install -r`（HAP，真装 + versionCode 校验） | `live` |
+| fix | `deploy_fix.py`（按后缀分流：`.hap` 装包 + 落盘 sha256／`.z.so` 推送 + 重启 + sha256） | `live` |
 | mr | `glab api`（令牌有效时）／快照 | `live` / `recorded` |
 | **smoke** | `regression_fast.py --case --shot-dir`：**只跑原失败项 + 截图**，PASS 才能进 ci | `live` |
 | ci | `gate_stage.py --require-smoke`（本地包 → 门禁产物契约，冒烟不过就拒跑） | `local-staged` |
@@ -53,8 +53,10 @@ python3 scripts/demo/democtl.py status
 ```bash
 RUN=~/.dsh/demo/runs/<时间戳>
 
-# fix：HAP 修复件走 hdc 安装（约 1 秒，不重启）；.z.so 用 deploy_fix.py（约 2 分钟、会重启）
-hdc -t <SN> install -r 'D:\ohos\XTS6.1\testcase\acts\testcases\kika_release_v1016b.hap'
+# fix：一条命令搞定，脚本按后缀分流（HAP 秒级、不重启；.z.so 会重启并等待回连）
+# 本地 WSL 路径会自动转成 hdc 认得的 Windows 路径，不必手工换算
+python3 scripts/demo/deploy_fix.py --build /mnt/d/ohos/XTS6.1/testcase/acts/testcases/kika_release_v1016b.hap \
+  --device <SN> --json-out $RUN/evidence/fix.json
 
 # smoke：只跑原失败项（实测 30s）——不 PASS 就别往下走；--shot-dir 顺手拍屏
 python3 scripts/demo/regression_fast.py \

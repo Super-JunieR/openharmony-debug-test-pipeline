@@ -264,7 +264,7 @@ def main() -> int:
     if args.shot_dir and not frames:
         shot = subprocess.run(
             [sys.executable, str(Path(__file__).resolve().parent / "device_shot.py"),
-             "--serial", serial, "--out-dir", args.shot_dir, "--tag", tag],
+             "--serial", serial, "--out-dir", args.shot_dir, "--tag", shot_tag],
             capture_output=True, text=True, errors="replace", timeout=180)
         try:
             entry["demo"]["screenshot"] = json.loads(shot.stdout.strip().splitlines()[-1])
