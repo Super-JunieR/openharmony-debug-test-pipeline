@@ -5,13 +5,14 @@
     "total_s": 600
   },
   "report": {
-    "path": "/mnt/d/ohos/ai-presentation-demo/01-案例报告/ActsAceEngineNativeAPI20Test",
+    "path": "/mnt/c/Users/super_JunieR/Desktop/pack/ActsAceEngineNativeAPI20Test",
     "expect": {
       "total": 929,
       "passed": 928,
       "failed": 1,
       "modules": 1
-    }
+    },
+    "note": "第一次跑出来的失败报告，随演示包一起放在 C:\\Users\\super_JunieR\\Desktop\\pack；原件仍在 /mnt/d/ohos/ai-presentation-demo/01-案例报告/ActsAceEngineNativeAPI20Test。"
   },
   "triage": {
     "roots": [
