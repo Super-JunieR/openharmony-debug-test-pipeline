@@ -2,6 +2,8 @@
 node_modules/
 lib/
 dist/
+# npm pack 产物（本地产物，从未入库；避免 `git status` 里长期挂着未跟踪项）
+release/
 
 # 例外：**两个分发入口**的构建产物入库（当前 profile 只装这两个）。
 # 理由：`main` 指向 `lib/index.js`，而 pnpm 从 git 安装时三重不可行——
