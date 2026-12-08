@@ -1,10 +1,15 @@
 #!/usr/bin/env python3
 """演示模式（demo mode）状态机：预检、开演、按阶段推进、状态卡、清单。
 
-演示模式的意义：把八阶段闭环（report → triage → fix → mr → ci → ota →
+演示模式的意义：把九阶段闭环（report → triage → fix → mr → smoke → ci → ota →
 regression → done）压进 10 分钟，并且**不污染真实流水线状态**。所有演示数据
 落在独立命名空间（默认 ~/.dsh/demo/），真实状态文件
 （~/.dsh/pipeline-state.json）与 ci-orchestrator 状态目录只读不写。
+
+顺序上的硬约束（不是排版偏好）：
+  - smoke 必须在 ci 之前：冒烟（只跑原失败项）没过，门禁与 OTA 都不该开始；
+  - ci 必须在 ota 之前：升级的包应当是本次测试 MR 的门禁产物；
+  - regression 只跑原失败项（`--case`），通过才算闭环，判定不放宽。
 
 产物三态（每个阶段必须显式声明其一，状态卡与口播用同一套词）：
   live          现场真跑（命令正在跑）
@@ -43,8 +48,10 @@ SCHEMA_VERSION = 1
 DEMO_DIR = Path(os.environ.get("DSH_DEMO_DIR", Path.home() / ".dsh" / "demo"))
 CASES_DIR = Path(__file__).resolve().parent / "cases"
 
-#: 八阶段固定顺序。任何「跳阶段」都是 bug，不是灵活性。
-STAGES = ("report", "triage", "fix", "mr", "ci", "ota", "regression", "done")
+#: 九阶段固定顺序。任何「跳阶段」都是 bug，不是灵活性。
+#: 2026-12-08 调整：冒烟（smoke）插在 mr 之后、ci 之前——先证明「修复 + 用例在本机过」，
+#: 再谈门禁与 OTA；回归也收紧到只跑原失败项。
+STAGES = ("report", "triage", "fix", "mr", "smoke", "ci", "ota", "regression", "done")
 #: 阶段产物来源三态。
 PROVENANCE = ("live", "local-staged", "recorded")
 #: 三条演示线：a=10 分钟快线（默认），b=全链加演，c=无设备/无网络兜底。
@@ -208,16 +215,27 @@ def _check_fix(case: dict) -> tuple[str, str, str]:
     return PASS, "修复产物", f"{patch.name} + {build.name}（{build.stat().st_size // 1024 // 1024} MiB）"
 
 
-def _check_gate_package(case: dict) -> tuple[str, str, str]:
-    if not case["gate"].get("package"):
+def _check_gate_package(case: dict, override: str | None = None) -> tuple[str, str, str]:
+    raw = override or case["gate"].get("package")
+    if not raw:
         return WARN, "OTA 包", "待认领本次门禁构建产物"
-    package = Path(case["gate"]["package"]).expanduser()
+    package = Path(raw).expanduser()
     if not package.is_file():
         return FAIL, "OTA 包", f"不存在: {package}"
     if not zipfile.is_zipfile(package):
         return FAIL, "OTA 包", f"不是合法 ZIP: {package}"
     size = package.stat().st_size / 1024 / 1024
-    return PASS, "OTA 包", f"{package.name}（{size:.0f} MiB，{case['gate'].get('version', '?')}）"
+    version = case['gate'].get('version') or '?'
+    try:  # 以包内 version_list 为准，案例里的字符串常过期
+        with zipfile.ZipFile(package) as archive:
+            raw = archive.read("version_list").decode("utf-8", "replace")
+        lines = [item.strip() for item in raw.splitlines() if item.strip()]
+        if lines:
+            version = lines[0]
+    except (KeyError, OSError):
+        pass
+    label = package.name + ("（覆盖包）" if override else "")
+    return PASS, "OTA 包", f"{label}（{size:.0f} MiB，{version}，{package.parent}）"
 
 
 def _check_gate_script(case: dict) -> tuple[str, str, str]:
@@ -288,16 +306,34 @@ def _check_disk(case: dict) -> tuple[str, str, str]:
     return (PASS if free_gib >= 2 else WARN), "磁盘余量", f"{free_gib:.1f} GiB 可用（{target}）"
 
 
+def _check_smoke(case: dict) -> tuple[str, str, str]:
+    """冒烟要能在开演前就确定「跑哪条用例、用哪个运行器」——现场不允许现编。"""
+    smoke = case.get("smoke") or {}
+    module = smoke.get("module")
+    case_id = smoke.get("case") or ""
+    if not module or "#" not in case_id:
+        return WARN, "冒烟用例", "案例未声明 smoke.module / smoke.case"
+    runner_dir = Path(smoke.get("runner_dir")
+                      or (case.get("regression") or {}).get("runner_dir", "")).expanduser()
+    descriptor = runner_dir / "testcases" / f"{module}.json"
+    if not descriptor.is_file():
+        return FAIL, "冒烟用例", f"模块描述符缺失: {descriptor}"
+    return PASS, "冒烟用例", f"{module} · 只跑 {case_id}（派生 __demoCase，判定不放宽）"
+
+
 CHECKS = (_check_report, _check_fix, _check_gate_package, _check_gate_script,
-          _check_device, _check_runner, _check_gitlab, _check_disk)
+          _check_device, _check_runner, _check_smoke, _check_gitlab, _check_disk)
 
 
-def preflight(case_id: str, report_override: str | None = None) -> tuple[list[tuple[str, str, str]], int]:
+def preflight(case_id: str, report_override: str | None = None,
+              package_override: str | None = None) -> tuple[list[tuple[str, str, str]], int]:
     case = load_case(case_id)
     results = []
     for check in CHECKS:
         if check is _check_report:
             results.append(check(case, report_override))
+        elif check is _check_gate_package:
+            results.append(check(case, package_override))
         else:
             results.append(check(case))
     failures = sum(1 for level, _, _ in results if level == FAIL)
@@ -321,7 +357,7 @@ def render_preflight(results: list[tuple[str, str, str]]) -> str:
 # 子命令
 # --------------------------------------------------------------------------- #
 def cmd_preflight(args: argparse.Namespace) -> int:
-    results, failures = preflight(args.case, args.report)
+    results, failures = preflight(args.case, args.report, args.package)
     print(render_preflight(results))
     return 1 if failures else 0
 
@@ -416,7 +452,7 @@ def cmd_next(args: argparse.Namespace) -> int:
     case = load_case(state["case"])
     stage = next_stage(state)
     if stage is None:
-        print("八阶段已全部完成。")
+        print("九阶段已全部完成。")
         return 0
     cue = (case.get("cues") or {}).get(stage) or {}
     print(f"下一阶段: {stage}（lane {state['lane']}）")
@@ -544,6 +580,8 @@ def build_parser() -> argparse.ArgumentParser:
     pre = sub.add_parser("preflight", help="演出前预检")
     pre.add_argument("--case", default=None)
     pre.add_argument("--report", default=None)
+    pre.add_argument("--package", default=None,
+                     help="覆盖案例里的门禁包（本地构建包演示真刷时用；标签会注明非门禁产物）")
     pre.set_defaults(func=cmd_preflight)
 
     start = sub.add_parser("start", help="开始一次演示")

@@ -13,9 +13,14 @@
   artifacts/update.zip   指向真实包的符号链接（不复制 1 GiB）
 
 用法:
-  gate_stage.py --package /home/cx/os/v6.1/out/ota_final/update.zip \
-                --mr-iid 260 --source-sha ddde621d74487a7828883270da8f8096773a7909 \
-                --out <demo run>/gate [--reference-url URL] [--skip-preflight]
+  gate_stage.py --package /mnt/d/ohos/ai-presentation-demo/02-门禁固件/update-build98.zip \
+                --mr-iid 277 --source-sha aa273bb209ed088eef82c08c200b9cf501c2ac6e \
+                --out <demo run>/gate \
+                [--require-smoke <demo run>/evidence/smoke.json] \
+                [--reference-url URL] [--skip-preflight]
+
+流程位置：**冒烟通过之后**。带 `--require-smoke` 时，冒烟证据不是 PASS 就直接拒绝
+出契约（退出码 2）——门禁不能跑在验证前面。
 """
 
 from __future__ import annotations
@@ -118,6 +123,9 @@ def main() -> int:
     parser.add_argument("--reference-url", default=DEFAULT_REFERENCE,
                         help="真实门禁入口，仅作对照链接")
     parser.add_argument("--skip-preflight", action="store_true")
+    parser.add_argument("--require-smoke", default=None,
+                        help="冒烟证据 JSON（regression_fast.py --case 的 --json-out 产物）；"
+                             "status 必须为 PASS——冒烟不通过就不许进门禁")
     args = parser.parse_args()
 
     package = Path(args.package).expanduser()
@@ -126,6 +134,37 @@ def main() -> int:
         print(f"[FAIL] 包不存在: {package}", file=sys.stderr)
         return 1
 
+    # 流程硬门禁：冒烟没过就不许出「门禁产物契约」，避免「先门禁后验证」的倒挂。
+    smoke: dict | None = None
+    if args.require_smoke:
+        smoke_path = Path(args.require_smoke).expanduser()
+        if not smoke_path.is_file():
+            print(f"[FAIL] 冒烟证据不存在: {smoke_path}", file=sys.stderr)
+            return 2
+        try:
+            smoke_data = json.loads(smoke_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError) as error:
+            print(f"[FAIL] 冒烟证据无法解析: {error}", file=sys.stderr)
+            return 2
+        verdict = smoke_data.get("verdict") or {}
+        smoke = {
+            "path": str(smoke_path),
+            "status": smoke_data.get("status"),
+            "device": smoke_data.get("device"),
+            "case": (smoke_data.get("demo") or {}).get("case"),
+            "passed": verdict.get("passed"),
+            "total": verdict.get("total"),
+            "failed_cases": verdict.get("failed_cases"),
+            "report_dir": (smoke_data.get("evidence") or {}).get("report_dir"),
+        }
+        if smoke["status"] != "PASS":
+            print(f"[FAIL] 冒烟未通过（status={smoke['status']}），门禁不允许执行。"
+                  f"先补修复再冒烟：{smoke_path}", file=sys.stderr)
+            if smoke.get("failed_cases"):
+                print("  冒烟失败用例: " + ", ".join(map(str, smoke["failed_cases"][:5])),
+                      file=sys.stderr)
+            return 2
+
     started = time.monotonic()
     rows: list[tuple[str, str, str]] = []
     failures = 0
@@ -133,6 +172,8 @@ def main() -> int:
     rows.append(("package", package.name, "PASS"))
     size = package.stat().st_size
     rows.append(("size_bytes", str(size), "PASS"))
+    if smoke:
+        rows.append(("smoke_gate", f"PASS · {smoke.get('case') or '?'}", "PASS"))
 
     if not zipfile.is_zipfile(package):
         rows.append(("zip_integrity", "not a zip", "FAIL"))
@@ -184,6 +225,7 @@ def main() -> int:
         "elapsed_seconds": round(elapsed, 1),
         "mr_iid": args.mr_iid,
         "source_sha": args.source_sha,
+        "smoke": smoke,
         "artifact": {
             "relativePath": f"{package.parent.name}/{package.name}",
             "path": str(package),
@@ -209,6 +251,9 @@ def main() -> int:
     print(f"用时 {elapsed:.1f}s · 契约 {build_path}")
     print(f"产物 {link} -> {package}")
     print(f"真实门禁对照: {args.reference_url}")
+    if smoke:
+        print(f"冒烟门禁: {smoke['status']} · {smoke.get('case') or '?'}"
+              f" · 报告 {smoke.get('report_dir') or '-'}")
     print("声明: 本段是本地出包 + 门禁产物契约替代，不是平台 Jenkins 构建。")
     return 1 if failures else 0
 

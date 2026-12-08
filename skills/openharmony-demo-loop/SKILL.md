@@ -1,14 +1,17 @@
 ---
 name: openharmony-demo-loop
-description: 演示模式（demo mode）：拿一份真实失败的 XTS 报告与一个用例文件，10 分钟内从 report 跑到 regression——报告/分诊/设备部署/包预检/单模块回归现场真跑，门禁与 OTA 用可辨认的替身并逐段明说。当用户说「演示模式 / demo / 彩排一遍闭环 / 拿 MR260 讲一遍全流程」时使用。
+description: 演示模式（demo mode）：拿一份真实失败的 XTS 报告与一个用例文件，10 分钟内从 report 跑到 regression——报告/分诊/设备部署/单用例冒烟/包预检/单用例回归现场真跑，门禁与 OTA 用可辨认的替身并逐段明说。当用户说「演示模式 / demo / 彩排一遍闭环 / 拿 MR260 讲一遍全流程」时使用。
 metadata:
   short-description: 10 分钟跑通 OpenHarmony 调测闭环的演示模式
 ---
 
 # 演示模式（demo loop）
 
-把「失败报告 → 分诊 → 修复 → MR → 门禁 → OTA → 回归 → 收尾」压进 10 分钟。
-**演示模式的产出不是幻灯片，是一条真跑记录**：8 个阶段各留一份证据，来源标注可核对。
+把「失败报告 → 分诊 → 修复 → MR → 冒烟 → 门禁 → OTA → 回归 → 收尾」压进 10 分钟。
+**演示模式的产出不是幻灯片，是一条真跑记录**：9 个阶段各留一份证据，来源标注可核对。
+
+顺序是契约，不是排版：**冒烟（只跑原失败项）没过不许进门禁；门禁没过不许升级；升完再回归**。
+2026-12-08 实测全程 2:50（9/9，8 live + 1 local-staged）。
 
 ## 硬边界（先读，违反即演示失信）
 
@@ -22,23 +25,51 @@ metadata:
 5. **不碰真实状态**：演示状态只在 `~/.dsh/demo/`；`~/.dsh/pipeline-state.json`
    与 ci-orchestrator 状态目录零写入。
 6. 演示结束跑 `reset --yes`，并报告残留（设备是否仍是修复版、包是否被移动）。
+6b. **演示模式不强制校验设备版本与型号**：升级后 `const.product.model` 会变成镜像自带的型号
+   （实测 `DH-76AM-KS11C` → `DH-76BC-HL4`），只记录、不判失败。唯一硬门禁是 updater 自己的
+   `CheckVersion`（device `software.version` 必须在包 `version_list` 内，否则根本刷不进去）。
+7. **单用例只缩范围、不放宽判定**：`--case` 生成的 `__demoCase` 描述符跑完即删，
+   判定仍走 `test_harness.verdict`；不能为了快把「全通过才算过」改成「跑完就算过」。
 
-## 骨架（lane a，约 9:30）
+## 骨架（lane b 真刷，实测 5–7 分钟 / 预算 10:00）
 
-| 时间 | 阶段 | 现场动作 |
+| 时间 | 阶段 | 现场动作 | 来源 |
+| --- | --- | --- | --- |
+| 0:00 | 开场 | 一句话定位 + `democtl start` | — |
+| 0:20 | report | `summarize_report.py` 出表 + **截历史失败报告图**（929/928/1，Passing Rate 99.89%） | live |
+| 0:40 | triage | 单簇/多簇证据 → 当场说分流（修 / 豁免） | live |
+| 1:10 | fix | HAP：`hdc install -r`；库：`deploy_fix.py` | live |
+| 1:30 | mr | `glab api` 取事实，**GenUI 必须给可点击 MR 链接**（`link` 组件指向 `case.mr.url`） | live / recorded |
+| 1:50 | **smoke** | `regression_fast.py --case` 只跑原失败项（≈28s）+ **截报告图**（1/1、Failed=0），PASS 才继续 | live |
+| 2:30 | ci | `gate_stage.py --require-smoke`（≈42s） | local-staged |
+| 3:20 | ota | `ota_preflight.sh` 真跑 + 三证据 | live + recorded |
+| 4:10 | regression | 同一条用例在升级后重跑（≈28s）+ **截报告图** | live |
+| 4:40 | done | 9/9 + 价值 + 残留 | live |
+
+**没有后台并行了**：单用例只剩 27 秒，串行更清楚；旧版「回归后台跑、讲到 7:30 再收」
+的写法在整模块（929 例 / 5 分钟）时代才需要。
+
+## 三张截图（GenUI 必须显示）
+
+ACTS 的 JS 用例是**无界面执行**的：`snapshot_display` 只能拍到桌面，拍不到测试界面。
+所以「截图」一律截 **xdevice 的 `summary_report.html`**（Modules / Total / Passed / Failed / Passing Rate，
+带设备型号与版本），用 headless Chrome/Edge 出图：
+
+```bash
+python3 $DEMO/report_shot.py --report-dir <历史失败报告> --tag report-FAILED   --out-dir 'D:\ohos\demo-shots'
+python3 $DEMO/report_shot.py --report-dir <冒烟报告>     --tag smoke-PASS     --out-dir 'D:\ohos\demo-shots'
+python3 $DEMO/report_shot.py --report-dir <回归报告>     --tag regression-PASS --out-dir 'D:\ohos\demo-shots'
+```
+
+| 时刻 | 用哪份报告 | 画面要点 |
 | --- | --- | --- |
-| 0:00 | 开场 | 一句话定位 + `democtl start` |
-| 0:30 | report | `summarize_report.py <报告>`（0.3 秒出表） |
-| 1:50 | triage | 两簇证据 → 当场说分流（修 / 豁免） |
-| 3:10 | fix | `deploy_fix.py`（推送 + 重启 + sha256） |
-| 5:10 | （后台） | **回归此时启动**，边跑边讲 |
-| 5:10 | mr | MR 页面 / `glab api` + 六维审查结论 |
-| 5:50 | ci | `gate_stage.py`（≈19 秒） |
-| 6:30 | ota | `ota_preflight.sh` 真跑 + 三证据 |
-| 7:30 | regression | 收后台结果 |
-| 9:00 | done | 8/8 + 价值 + 后续 |
+| report | 历史失败报告 | Total Tests 929 / Passed 928 / **Failed 1** / Passing Rate 99.89% |
+| smoke | 本次单用例报告 | Tests 1 / Passed 1 / **Failed 0** / 100%，模块名带 `__demoCase` |
+| regression | OTA 后单用例报告 | 同上，Test Devices 里是升级后的设备 |
 
-**关键技巧**：把最慢的回归藏在 MR/门禁/OTA 讲解后面**并行跑**（单模块实测 ≈60 秒，16 例；2026-10-29 彩排全程 1:32，fix 为 dry-run）。
+围栏里用 `image` / `image-group` 渲染脚本输出的 `url`（`/api/file?path=…`）。
+`device_shot.py` 仍保留（`--shot-dir`），但只用于「设备在场」这类辅助画面，
+**不能当作测试结论的截图**——它拍到的永远是桌面。
 
 ## 命令
 
@@ -49,35 +80,44 @@ DEMO="{{DEMO_SCRIPT_DIR}}"
 python3 $DEMO/democtl.py preflight --case mr260        # 演出前（≈2s）
 python3 $DEMO/democtl.py start --case mr260 --lane a
 python3 $DEMO/democtl.py status                        # 投屏状态卡
-python3 $DEMO/democtl.py stage report --note "648/644/4"
+python3 $DEMO/democtl.py stage report --note "929/928/1"
 python3 $DEMO/democtl.py stage triage --provenance live --evidence <file>
 ```
 
-真跑三件套（`RUN=~/.dsh/demo/runs/<时间戳>`）：
+真跑命令（`RUN=~/.dsh/demo/runs/<时间戳>`）：
 
 ```bash
-# fix（≈2 分钟，设备会重启）
-python3 $DEMO/deploy_fix.py --build <patched.z.so> --device <SN> \
-  --json-out $RUN/evidence/fix.json
+# fix：HAP 走 hdc（≈1 秒）；.z.so 走 deploy_fix.py（≈2 分钟、会重启）
+hdc -t <SN> install -r 'D:\ohos\XTS6.1\testcase\acts\testcases\<fix>.hap'
 
-# ci（≈19 秒）
-python3 $DEMO/gate_stage.py --package <update.zip> --mr-iid 260 \
-  --source-sha <head-sha> --out $RUN/gate
+# smoke：只跑原失败项（≈27 秒）——不 PASS 就别往下走
+python3 $DEMO/regression_fast.py --module <Module> \
+  --case '<Class#testCase>' --serial <SN> --json-out $RUN/evidence/smoke.json
 
-# ota 预检（≈19 秒）
-bash $REPO/skills/openharmony-ota-upgrade/scripts/ota_preflight.sh <update.zip>
+# ci：带冒烟门禁（≈42 秒，含包预检）
+python3 $DEMO/gate_stage.py --package <门禁固件.zip> --mr-iid <iid> \
+  --source-sha <head-sha> --require-smoke $RUN/evidence/smoke.json --out $RUN/gate
 
-# regression（后台起，实测 ≈60 秒；session_root 落在 WSL 私有路径时会自动改到运行器目录）
-python3 $DEMO/regression_fast.py --module <Module> --serial <SN> \
-  --session-root $RUN/evidence/regression --json-out $RUN/evidence/regression.json
+# ota 预检（≈39 秒）
+bash $REPO/skills/openharmony-ota-upgrade/scripts/ota_preflight.sh <门禁固件.zip>
+
+# regression：只重跑原失败项（≈27 秒；session_root 落在 WSL 私有路径时会自动改到运行器目录）
+python3 $DEMO/regression_fast.py --module <Module> --case '<Class#testCase>' \
+  --serial <SN> --shot-dir 'D:\\ohos\\demo-shots' --shot-tag regression-PASS \
+  --json-out $RUN/evidence/regression.json
 ```
+
+单用例怎么做到的（不用改 xdevice）：`case_module.py` 复制模块 json，只给 driver 加
+`-s class Class#testCase`，生成 `<Module>__demoCase.json` → 报告里就 1 条用例。
+`--keep-case-module` 保留描述符排查；`case_module.py list|cleanup` 手工查/清。
 
 报告摘要与 hilog 取证用现成 skill 的脚本：
 `{{SKILLS_DIR}}/openharmony-test-report-triage/scripts/summarize_report.py`、
 `extract_case_hilog.py`。
 
-用例数据在 `{{DEMO_SCRIPT_DIR}}/cases/<case>.json`：报告路径与期望计数、两簇根因、
-修复件、MR、包、回归模块、每阶段口播（`cues`）。**换用例只改这个文件**。
+用例数据在 `{{DEMO_SCRIPT_DIR}}/cases/<case>.json`：报告路径与期望计数、分诊根因、
+修复件、MR、`smoke{module,case}`、门禁包、`regression{module,case}`、每阶段口播（`cues`）。
+**换用例只改这个文件**——`democtl.py preflight` 会校验 smoke 的模块描述符是否存在。
 完整 runbook（含彩排清单与裁员线）见 `{{DOCS_DIR}}/演示模式.md`。
 
 ## 投屏 UI 契约

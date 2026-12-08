@@ -1,17 +1,18 @@
 #!/usr/bin/env python3
-"""演示用快速回归：在指定设备上真跑**一个** XTS 模块，并按报告判定 PASS/FAIL。
+"""演示用快速回归：在指定设备上真跑**一个模块或一条用例**，并按报告判定 PASS/FAIL。
 
 复用受信任的 phase-3 回归实现（`phase3_runner.run_xts_rerun`），不复制命令拼装、
 不绕过 `test_harness.verdict` 的「全通过才算 PASS」规则。差异只有三处，全部显式：
 
-1. 只跑一个模块（演示要 1–3 分钟，不要 5400 秒的整轮）；
+1. 只跑一个模块（或加 `--case` 只跑一条用例，见 `case_module.py`）——演示要秒级/分钟级；
 2. runner_dir / session_root 由演示层覆盖（真实 profile 的 `acts-LTS-f` 已被
-   改名为 `acts`，见 docs/演示模式.md 的说明）；
+   改名为 `testcase/acts`，见 docs/演示模式.md 的说明）；
 3. 不注册 ci-orchestrator 的 run，不写它的状态目录——演示不污染真实链路。
 
 用法:
   regression_fast.py --module ActsAACommandPrintSyncTest \
-                     [--serial SN] [--runner-dir /mnt/d/ohos/XTS6.1/office/acts] \
+                     [--case 'Class#testCase'] [--serial SN] \
+                     [--runner-dir /mnt/d/ohos/XTS6.1/testcase/acts] \
                      [--session-root DIR] [--timeout 900] [--json-out FILE]
                      [--dry-command]
 
@@ -24,16 +25,20 @@ import argparse
 import importlib.util
 import json
 import re
+import subprocess
 import sys
+import threading
 import time
 from datetime import datetime, timezone
 from pathlib import Path
 
 REPO = Path(__file__).resolve().parents[2]
 CI_SCRIPTS = REPO / "skills/openharmony-ci-orchestrator/scripts"
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+import case_module  # noqa: E402  （同目录：单用例派生描述符）
 DEFAULT_PROFILE = REPO / "skills/openharmony-ci-orchestrator/profiles/xts-rerun-lts-f.json"
-#: 运行器目录的真实位置（`office/acts-LTS-f` 已被改名为 `office/acts`）。
-DEFAULT_RUNNER_DIR = "/mnt/d/ohos/XTS6.1/office/acts"
+#: 运行器目录的真实位置（2026-12-08 实测：`testcase/acts`；旧名 `office/acts` 已不存在）。
+DEFAULT_RUNNER_DIR = "/mnt/d/ohos/XTS6.1/testcase/acts"
 
 
 def utc_now() -> str:
@@ -110,8 +115,11 @@ def config_for_serial(config: Path, serial: str, workdir: Path) -> tuple[Path, s
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser(description="演示用快速回归（单模块真跑）")
+    parser = argparse.ArgumentParser(description="演示用快速回归（单模块真跑 / 单用例真跑）")
     parser.add_argument("--module", required=True, help="单模块名，多个用逗号分隔")
+    parser.add_argument("--case", default=None,
+                        help="只跑指定用例（Class#testCase）：派生 __demoCase 模块描述符，"
+                             "判定不放宽；冒烟与回归都用它省时间")
     parser.add_argument("--serial", default=None, help="设备 serial；缺省取 profile 的 primary")
     parser.add_argument("--profile", default=str(DEFAULT_PROFILE))
     parser.add_argument("--runner-dir", default=DEFAULT_RUNNER_DIR)
@@ -119,6 +127,16 @@ def main() -> int:
                         help="报告输出目录；缺省放到 demo 运行目录外的 reports/demo")
     parser.add_argument("--timeout", type=int, default=900)
     parser.add_argument("--json-out", default=None)
+    parser.add_argument("--shot-dir", default=None,
+                        help="跑完给设备拍一张屏（演示要看截图时用）；值为 Windows 可见目录，"
+                             "如 'D:\\ohos\\demo-shots'")
+    parser.add_argument("--shot-tag", default=None, help="截图文件名标签，默认用 --case 的用例名")
+    parser.add_argument("--shot-burst", type=int, default=0,
+                        help="跑用例期间连拍几张（0=只在跑完补一张）。用例跑完应用就退出，"
+                             "想拍到测试界面就得在跑的过程中拍")
+    parser.add_argument("--shot-every", type=float, default=3.5, help="连拍间隔秒（默认 3.5）")
+    parser.add_argument("--keep-case-module", action="store_true",
+                        help="跑完保留派生描述符（默认删除，避免污染共享运行器）")
     parser.add_argument("--dry-command", action="store_true", help="只打印将要执行的命令")
     args = parser.parse_args()
 
@@ -150,6 +168,23 @@ def main() -> int:
     # 结果还是 `0 devices were found`。绝对路径经 posix 拼接后仍是它自己。
     profile["config"] = str(config)
 
+    # 单用例模式：派生 `<Module>__demoCase.json`（driver 加 `-s class Class#case`），
+    # 只缩范围不放宽判定——报告里就 1 条用例，全通过才 PASS。
+    case_info = None
+    if args.case:
+        try:
+            case_info = case_module.prepare(runner_dir, args.module.split(",")[0], args.case)
+        except (case_module.CaseModuleError, FileNotFoundError) as error:
+            print(f"[FAIL] {error}", file=sys.stderr)
+            return 3 if isinstance(error, FileNotFoundError) else 2
+        args.module = case_info["module"]
+        profile = build_profile(args)
+        profile["config"] = str(config)
+        if relocated:
+            relocate_session_root(profile)
+        print(f"单用例模式: 只跑 {case_info['case']}（{case_info['action']} "
+              f"{Path(case_info['derived_json']).name}）")
+
     if args.dry_command:
         modules = profile["modules"]
         command = runner.build_xts_command(
@@ -163,6 +198,28 @@ def main() -> int:
         print(f"注意: {override_note}")
     if relocated:
         print(f"注意: {relocated}")
+    frames: list[dict] = []
+    stop_shot = threading.Event()
+    shot_thread = None
+    shot_tag = args.shot_tag or (case_info["case"].split("#")[-1] if case_info else "shot")
+    if args.shot_dir and args.shot_burst > 0:
+        def _burst() -> None:
+            index = 0
+            while not stop_shot.is_set():
+                index += 1
+                proc = subprocess.run(
+                    [sys.executable, str(Path(__file__).resolve().parent / "device_shot.py"),
+                     "--serial", serial, "--out-dir", args.shot_dir,
+                     "--tag", f"{shot_tag}-{index:02d}"],
+                    capture_output=True, text=True, errors="replace", timeout=180)
+                try:
+                    frames.append(json.loads(proc.stdout.strip().splitlines()[-1]))
+                except (ValueError, IndexError):
+                    pass
+                stop_shot.wait(args.shot_every)
+        shot_thread = threading.Thread(target=_burst, daemon=True)
+        shot_thread.start()
+
     started = time.monotonic()
     entry = runner.run_xts_rerun(profile, serial, None)
     entry["demo"] = {"elapsed_seconds": round(time.monotonic() - started, 1),
@@ -170,6 +227,13 @@ def main() -> int:
                      "runner_dir": profile["runner_dir"],
                      "config": str(config),
                      "config_override": override_note}
+    if case_info:
+        entry["demo"]["case"] = case_info["case"]
+        entry["demo"]["case_module"] = case_info["derived_json"]
+        entry["demo"]["scope"] = "single-case"
+        if not args.keep_case_module:
+            removed = case_module.cleanup(runner_dir, case_info["source_module"])
+            entry["demo"]["case_module_cleaned"] = removed
 
     status = entry.get("status")
     verdict = entry.get("verdict") or {}
@@ -188,11 +252,36 @@ def main() -> int:
         print("-" * 66)
         print(tail[-600:])
 
+    if shot_thread is not None:
+        stop_shot.set()
+        shot_thread.join(timeout=10)
+        if frames:
+            ordered = sorted(frames, key=lambda item: item.get("windows_path") or item.get("local_path") or "")
+            entry["demo"]["screenshots"] = ordered
+            entry["demo"]["screenshot"] = ordered[len(ordered) // 2]
+            print(f"连拍 {len(ordered)} 张；展示中间帧: {entry['demo']['screenshot']['url']}")
+
+    if args.shot_dir and not frames:
+        shot = subprocess.run(
+            [sys.executable, str(Path(__file__).resolve().parent / "device_shot.py"),
+             "--serial", serial, "--out-dir", args.shot_dir, "--tag", tag],
+            capture_output=True, text=True, errors="replace", timeout=180)
+        try:
+            entry["demo"]["screenshot"] = json.loads(shot.stdout.strip().splitlines()[-1])
+        except (ValueError, IndexError):
+            entry["demo"]["screenshot"] = {"error": (shot.stdout + shot.stderr).strip()[:300]}
+        else:
+            print(f"截图: {entry['demo']['screenshot']['url']}")
+
     if args.json_out:
         out = Path(args.json_out).expanduser()
         out.parent.mkdir(parents=True, exist_ok=True)
         out.write_text(json.dumps(entry, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
         print(f"证据: {out}")
+
+    if case_info and not args.keep_case_module:
+        print("已清理派生描述符：共享运行器 testcases/ 目录不残留 "
+              f"{Path(case_info['derived_json']).name}")
 
     return 0 if status == "PASS" else 2
 

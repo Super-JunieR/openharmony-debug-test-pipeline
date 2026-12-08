@@ -9,14 +9,22 @@
 
 ## 现状能力对照
 
+九阶段顺序（2026-12-08 调整）：**report → triage → fix → mr → smoke → ci → ota → regression → done**。
+
 | 阶段 | 谁在执行 | 来源标记 |
 | --- | --- | --- |
 | report / triage | `skills/openharmony-test-report-triage/scripts/*`（真解析） | `live` |
-| fix | `deploy_fix.py`（真推送 + 重启 + sha256 校验） | `live` |
+| fix | `deploy_fix.py`（`.z.so`）／`hdc install -r`（HAP，真装 + versionCode 校验） | `live` |
 | mr | `glab api`（令牌有效时）／快照 | `live` / `recorded` |
-| ci | `gate_stage.py`（本地包 → 门禁产物契约） | `local-staged` |
+| **smoke** | `regression_fast.py --case --shot-dir`：**只跑原失败项 + 截图**，PASS 才能进 ci | `live` |
+| ci | `gate_stage.py --require-smoke`（本地包 → 门禁产物契约，冒烟不过就拒跑） | `local-staged` |
 | ota | `ota_preflight.sh`（真跑）+ 三证据回放 | `live` / `recorded` |
-| regression | `regression_fast.py`（复用 phase3 受信任实现，真跑） | `live` |
+| regression | `regression_fast.py --case`（只重跑原失败项，判定不放宽） | `live` |
+
+单用例怎么做到的：`case_module.py` 复制模块 json，只给 driver 加一条
+`-s class Class#case`，生成 `<Module>__demoCase.json`，跑完自动删。
+范围变小、判定不变——报告里就 1 条用例，全通过才 PASS。
+实测：单用例 ≈27 秒，整模块 929 例 ≈5 分钟。
 
 ## 一分钟上手
 
@@ -40,36 +48,45 @@ python3 scripts/demo/democtl.py status
 演示状态与产物全部落在 `~/.dsh/demo/`（`runs/<时间戳>/`），**绝不读写**
 `~/.dsh/pipeline-state.json` 与 ci-orchestrator 的状态目录。
 
-## 三个阶段的真跑命令
+## 各阶段的真跑命令
 
 ```bash
 RUN=~/.dsh/demo/runs/<时间戳>
 
-# fix：推送修复库 + 重启 + 校验（约 2 分钟，设备会重启）
-python3 scripts/demo/deploy_fix.py \
-  --build /home/cx/.dsh/pipeline-runs/2026-10-21-acts-LTS-f/patches/libace_compatible.z.so.patched \
-  --device 150100424a5444345206517525298929 \
-  --json-out $RUN/evidence/fix.json
+# fix：HAP 修复件走 hdc 安装（约 1 秒，不重启）；.z.so 用 deploy_fix.py（约 2 分钟、会重启）
+hdc -t <SN> install -r 'D:\ohos\XTS6.1\testcase\acts\testcases\kika_release_v1016b.hap'
 
-# ci：门禁产物契约（约 19 秒）
+# smoke：只跑原失败项（实测 30s）——不 PASS 就别往下走；--shot-dir 顺手拍屏
+python3 scripts/demo/regression_fast.py \
+  --module ActsAceEngineNativeAPI20Test \
+  --case 'NodeEventTypeTest#testNODE_TEXT_AREA_ON_WILL_CHANGE0100' \
+  --serial <SN> --shot-dir 'D:\\ohos\\demo-shots' --shot-tag smoke-PASS \
+  --json-out $RUN/evidence/smoke.json
+
+# ci：门禁产物契约（带冒烟门禁；实测 42s，含 38s 包预检）
 python3 scripts/demo/gate_stage.py \
-  --package /home/cx/os/v6.1/out/ota_final/update.zip \
-  --mr-iid 260 --source-sha ddde621d74487a7828883270da8f8096773a7909 \
+  --package "/mnt/d/ohos/ai-presentation-demo/02-门禁固件/update-build98.zip" \
+  --mr-iid 277 --source-sha aa273bb209ed088eef82c08c200b9cf501c2ac6e \
+  --require-smoke $RUN/evidence/smoke.json \
   --out $RUN/gate
 
-# ota：预检真跑（约 19 秒）
-bash skills/openharmony-ota-upgrade/scripts/ota_preflight.sh /home/cx/os/v6.1/out/ota_final/update.zip
+# ota：预检真跑（实测 39s）
+bash skills/openharmony-ota-upgrade/scripts/ota_preflight.sh \
+  "/mnt/d/ohos/ai-presentation-demo/02-门禁固件/update-build98.zip"
 
-# regression：单模块真跑（实测 PASS 16/16 · 60s；建议后台跑、边讲边等）
+# regression：只重跑原失败项（实测 27s），判定与整模块同一条规则
 # session_root 落在 ~/.dsh/demo/... 时会自动改到 <runner_dir>/reports/demo
 # （Windows 侧 xdevice 读不了 UNC 路径，会枚举到 0 台设备），证据 JSON 仍写到 $RUN。
 python3 scripts/demo/regression_fast.py \
-  --module ActsAACommandPrintSyncTest \
-  --serial 150100424a5444345206517525298929 \
-  --json-out $RUN/evidence/regression.json
+  --module ActsAceEngineNativeAPI20Test \
+  --case 'NodeEventTypeTest#testNODE_TEXT_AREA_ON_WILL_CHANGE0100' \
+  --serial <SN> --json-out $RUN/evidence/regression.json
 ```
 
 `regression_fast.py --dry-command` 只打印将要执行的 xdevice 命令行，不碰设备。
+`--case` 可以写成 `Class#case` 或 `Module#Class#case`（后者自带模块名校验）。
+`--keep-case-module` 保留派生描述符用于排查；默认跑完即删，共享运行器不残留。
+`case_module.py list|cleanup --runner-dir <目录>` 可手工查/清派生文件。
 
 ## 为什么有两条"非真跑"的路
 
