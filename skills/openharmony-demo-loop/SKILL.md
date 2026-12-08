@@ -1,6 +1,6 @@
 ---
 name: openharmony-demo-loop
-description: 演示模式（demo mode）：拿一份真实失败的 XTS 报告与一个用例文件，10 分钟内从 report 跑到 regression——报告/分诊/设备部署/单用例冒烟/包预检/单用例回归现场真跑，门禁与 OTA 用可辨认的替身并逐段明说。当用户说「演示模式 / demo / 彩排一遍闭环 / 拿 MR260 讲一遍全流程」时使用。
+description: 演示模式（demo mode）：拿一份真实失败的 XTS 报告与一个用例文件，10 分钟内从 report 跑到 regression——报告/分诊/设备部署/单用例冒烟/包预检/OTA 真刷/单用例回归全程现场真跑，只有门禁是本地替身并明说。当用户说「演示模式 / demo / 彩排一遍闭环 / 拿 MR260 讲一遍全流程」时使用。
 metadata:
   short-description: 10 分钟跑通 OpenHarmony 调测闭环的演示模式
 ---
@@ -19,8 +19,11 @@ metadata:
    `recorded`（历史回放）。开讲前一句话说明，不许含糊。
 2. **门禁是替身**：`gate_stage.py` 产出 `mode=demo-local` 的产物契约，**不是** Jenkins 构建。
    不伪造构建号、不访问 Jenkins API；真实构建页只作对照链接。
-3. **OTA 三证据是回放**（lane a）：升级器结果与启动标志来自历史真实 run；
-   包预检是现场真跑。lane b 才真刷。
+3. **OTA 全程真刷，没有回放档**：投递包 → `write_updater updater <包>` 写 misc →
+   `reboot updater` → 有界重连 → 读 `updater_result` 与分区写入日志 → 启动验证 → 升级后回归。
+   `ota_preflight.sh` 只是投递前的预检，**不能拿它代替升级**。
+   2026-12-08 实测：投递 791533123 B 用 32.6s（24 MB/s）、刷写 `install_time=77.42`、重启到回连 98s。
+   唯一可降级的场景是设备不在线／包与设备版本不匹配，那时整段标 `recorded` 并在口播里说清楚。
 4. **测试侧问题不得改用例**：分诊结论是测试/环境侧就走豁免，这条在演示里也要说出口。
 5. **不碰真实状态**：演示状态只在 `~/.dsh/demo/`；`~/.dsh/pipeline-state.json`
    与 ci-orchestrator 状态目录零写入。
@@ -31,7 +34,7 @@ metadata:
 7. **单用例只缩范围、不放宽判定**：`--case` 生成的 `__demoCase` 描述符跑完即删，
    判定仍走 `test_harness.verdict`；不能为了快把「全通过才算过」改成「跑完就算过」。
 
-## 骨架（lane b 真刷，实测 5–7 分钟 / 预算 10:00）
+## 骨架（OTA 真刷，实测 6–7 分钟 / 预算 10:00）
 
 | 时间 | 阶段 | 现场动作 | 来源 |
 | --- | --- | --- | --- |
@@ -41,10 +44,10 @@ metadata:
 | 1:10 | fix | HAP：`hdc install -r`；库：`deploy_fix.py` | live |
 | 1:30 | mr | `glab api` 取事实，**GenUI 必须给可点击 MR 链接**（`link` 组件指向 `case.mr.url`） | live / recorded |
 | 1:50 | **smoke** | `regression_fast.py --case` 只跑原失败项（≈28s）+ **截报告图**（1/1、Failed=0），PASS 才继续 | live |
-| 2:30 | ci | `gate_stage.py --require-smoke`（≈42s） | local-staged |
-| 3:20 | ota | `ota_preflight.sh` 真跑 + 三证据 | live + recorded |
-| 4:10 | regression | 同一条用例在升级后重跑（≈28s）+ **截报告图** | live |
-| 4:40 | done | 9/9 + 价值 + 残留 | live |
+| 2:30 | ci | `gate_stage.py --require-smoke`（≈15s，包在 ext4 上） | local-staged |
+| 2:50 | ota | 预检 → `hdc file send` → `write_updater updater <包>` → `reboot updater` → 有界重连 → 读 `updater_result`（实测 ≈2:45：投递 33s + 刷写 77s + 回连 98s） | live |
+| 5:40 | regression | 同一条用例在**真升级后**重跑（≈28s）+ **截报告图** | live |
+| 6:10 | done | 9/9 + updater 证据 + 残留（model 会变） | live |
 
 **没有后台并行了**：单用例只剩 27 秒，串行更清楚；旧版「回归后台跑、讲到 7:30 再收」
 的写法在整模块（929 例 / 5 分钟）时代才需要。
@@ -78,7 +81,7 @@ REPO=/home/cx/os/openharmony-debug-test-pipeline
 DEMO="{{DEMO_SCRIPT_DIR}}"
 
 python3 $DEMO/democtl.py preflight --case mr260        # 演出前（≈2s）
-python3 $DEMO/democtl.py start --case mr260 --lane a
+python3 $DEMO/democtl.py start --case mr260
 python3 $DEMO/democtl.py status                        # 投屏状态卡
 python3 $DEMO/democtl.py stage report --note "929/928/1"
 python3 $DEMO/democtl.py stage triage --provenance live --evidence <file>
@@ -137,7 +140,8 @@ python3 $DEMO/regression_fast.py --module <Module> --case '<Class#testCase>' \
 | --- | --- | --- |
 | GitLab 令牌失效（`401 revoked`） | MR 段用 `democtl snapshot --mr` 的快照 | `recorded` |
 | Jenkins 不可达 | 门禁本就本地（只展示对照链接） | `local-staged` |
-| 设备离线 / 重启不回连 | 跳过 fix 与 regression，`stage ... --degraded` | `recorded` |
+| 设备离线 / 重启不回连 | 先按 `ota-upgrade` 读 `updater_result` 与日志；确实拉不回来才跳过 fix/OTA/regression，`stage ... --degraded` | `recorded` |
+| 包与设备版本不匹配（`CheckVersion` 失败） | 不硬刷；换包或换设备，OTA 段标 `recorded` 并口播说明 | `recorded` |
 | 回归超时（>2 分钟） | 展示历史结果（8941 修复版 8/8×2、全模块 929/929） | `recorded` |
 | 脚本报错 | 不现场 debug：念 runbook 的 canned 输出继续 | `recorded` |
 

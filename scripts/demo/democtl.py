@@ -18,7 +18,7 @@ regression → done）压进 10 分钟，并且**不污染真实流水线状态*
 
 用法:
   democtl.py preflight  [--case mr260]
-  democtl.py start      --case mr260 [--report PATH] [--lane a|b|c]
+  democtl.py start      --case mr260 [--report PATH] [--lane TAG]
   democtl.py stage      NAME [--provenance live|local-staged|recorded]
                         [--note TEXT] [--evidence PATH] [--degraded]
   democtl.py next       [--case mr260]
@@ -475,7 +475,7 @@ def render_status(state: dict) -> str:
     total = elapsed_seconds(state)
     planned = (load_case(state["case"]).get("budgets") or {}).get("total_s", 600)
     lines = [
-        f"演示模式 · {state['case']} · lane {state['lane']}"
+        f"演示模式 · {state['case']}"
         + (" · DEGRADED" if state.get("degraded") else ""),
         f"用时 {fmt_seconds(total)} / 预算 {fmt_seconds(planned)}"
         f"（{state['runId']}）",
@@ -522,7 +522,7 @@ def cmd_checklist(args: argparse.Namespace) -> int:
     print("  2. 设备解锁、亮度固定、关闭自动旋转")
     print("  3. 关闭无关通知（演示机与宿主都关）")
     print("  4. 打开 Jenkins 构建页与 MR 页面两个标签页待切换")
-    print("  5. lane b/c 的兜底证据目录已就位（regression 预置结果）")
+    print("  5. 兜底证据（历史回归报告）路径已记下：只有设备真的不在线才用它")
     return 1 if failures else 0
 
 
@@ -587,7 +587,8 @@ def build_parser() -> argparse.ArgumentParser:
     start = sub.add_parser("start", help="开始一次演示")
     start.add_argument("--case", required=True)
     start.add_argument("--report", default=None)
-    start.add_argument("--lane", default="a", choices=LANES)
+    start.add_argument("--lane", default="a", choices=LANES,
+                        help="仅作记录标签；流程不再按 a/b/c 分流，OTA 一律真刷")
     start.set_defaults(func=cmd_start)
 
     stage = sub.add_parser("stage", help="推进/记录一个阶段")

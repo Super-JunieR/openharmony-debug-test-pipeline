@@ -62,8 +62,10 @@
   },
   "ota": {
     "profile": "a333-2g-primary-standby",
-    "evidence": [],
-    "note": "使用本次实际 OTA 证据；源版本不匹配时只做预检 + 三证据回放",
+    "evidence": [
+      "~/.dsh/demo/runs/2026-12-08-16-10-51/evidence/ota-live.json"
+    ],
+    "note": "演示默认真刷（不再用回放档）：ota_preflight.sh → hdc file send → write_updater updater → reboot updater → 有界重连 → 读 /data/updater/updater_result 与分区日志。2026-12-08 实刷：投递 32.6s（24 MB/s）、install_time=77.42、pass、回连 98s、model DH-76AM-KS11C→DH-76BC-HL4、升级后回归 PASS 1/1。包内不含 product 分区，故 software.version 仍 1.4.0，不是升级失败。",
     "package": "/home/cx/pack/updater_full.zip"
   },
   "regression": {
