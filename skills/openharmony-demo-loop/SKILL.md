@@ -33,6 +33,10 @@ metadata:
    `CheckVersion`（device `software.version` 必须在包 `version_list` 内，否则根本刷不进去）。
 7. **单用例只缩范围、不放宽判定**：`--case` 生成的 `__demoCase` 描述符跑完即删，
    判定仍走 `test_harness.verdict`；不能为了快把「全通过才算过」改成「跑完就算过」。
+8. **演示窗口不做知识库落盘（2026-12-09 用户要求）**：从 `democtl start` 到输出结果，**不写复盘、
+   不写知识笔记、不 `git add/commit/push` 知识库**。收尾只 `reset --yes` + 报残留 + 在会话里直接输出
+   结论（含「会后沉淀包」）。三个流程工具（复盘／知识笔记／提交推送）单项就要 3 分钟以上，
+   混进来会把 6 分钟演示讲成 11 分钟。闭环留到会后、由用户明确说「闭环／沉淀」时单独做。
 
 ## 骨架（OTA 真刷，实测 6–7 分钟 / 预算 10:00）
 
@@ -83,7 +87,7 @@ DEMO="{{DEMO_SCRIPT_DIR}}"
 python3 $DEMO/democtl.py preflight --case mr260        # 演出前（≈2s）
 python3 $DEMO/democtl.py start --case mr260
 python3 $DEMO/democtl.py status                        # 投屏状态卡
-python3 $DEMO/democtl.py stage report --note "929/928/1"
+python3 $DEMO/democtl.py stage report --shot --note "929/928/1"     # 顺手截报告页
 python3 $DEMO/democtl.py stage triage --provenance live --evidence <file>
 ```
 
@@ -123,6 +127,22 @@ python3 $DEMO/regression_fast.py --module <Module> --case '<Class#testCase>' \
 **换用例只改这个文件**——`democtl.py preflight` 会校验 smoke 的模块描述符是否存在。
 完整 runbook（含彩排清单与裁员线）见 `{{DOCS_DIR}}/演示模式.md`。
 
+## 阶段截图（自动，2026-12-08 起）
+
+四个阶段带 `--shot`，跑完自动截一张能直接贴进对话的图，URL 打在状态卡上：
+
+| 阶段 | 截什么 | 为什么 |
+| --- | --- | --- |
+| report | 报告页 `summary_report.html` | 929/928/1 本来就是报告里的数字 |
+| smoke | 本轮报告页（派生 `__demoCase` 只有 1 条） | ACTS 的 JS 用例无界面，设备桌面照几乎没有证据价值 |
+| regression | OTA 后本轮报告页 | 同上，且能证明是「刷完之后」跑的 |
+| done | 状态卡（`democtl status` 渲染成图） | 九段进度 + 每段截图 URL 一屏看完 |
+
+`report_shot.py` 会把 WSL 私有路径（`/home/cx/pack/...`）的报告先镜像到
+`D:\ohos\demo-shots\_mirror`，否则 headless Chrome 打不开 `\\wsl.localhost\...`
+（实测 `ERR_FILE_NOT_FOUND`）。`regression_fast.py --shot-dir` 也改成截报告页，
+设备连拍只在显式给 `--shot-burst` 时才发生。
+
 ## 投屏 UI 契约
 
 每个阶段结束追加一个 `dsh-ui` 围栏，让屏幕上始终有"进度 + 证据"：
@@ -133,6 +153,35 @@ python3 $DEMO/regression_fast.py --module <Module> --case '<Class#testCase>' \
 - 底部 `callout`：本段来源（`live` / `local-staged` / `recorded`）+ 一句话结论。
 
 ≥3 节点或含 `table` 时先 `validate_dsh_ui`。正文不复述围栏里的数字。
+
+## 收尾：只输出，不落盘（2026-12-09 起）
+
+演示窗口内不做知识库闭环。收尾按顺序只做三件事，全部发生在会话里：
+
+1. `python3 $DEMO/democtl.py reset --yes`，报残留（设备是否仍是修复版／升级态、包是否被 updater 消费删除、
+   证据落在哪个 `runs/<时间戳>`）；
+2. 逐段打结论并标来源（`live` / `local-staged` / `recorded`），数字取自本轮 evidence JSON，不凭记忆；
+3. 打一份**会后沉淀包**（下面模板），当场只输出，不写盘。
+
+2026-12-09 实测同一轮会话 **11:13 = 演示 6:09 + 收尾 0:50 + 知识库闭环 3:22 + 组稿 0:42**。
+闭环单项比半个演示窗口还长；要守住「6 分钟」的口径，闭环必须出窗口。
+
+会后被明确要求闭环时，把沉淀包喂给 `codex-wiki-closure`（复盘 → 知识笔记 → 提交推送），
+它需要的就是下面这几行：
+
+```text
+title:       演示模式 <case> 第 N 轮：<关键结论>
+goal:        用样机 <SN> 跑一遍 demo loop 九阶段，留证并报残留
+result:      9/9 · <总用时> · live X / local-staged Y / recorded Z；逐段 <report 数字> → <triage 根因>
+             → fix <版本 + sha256> → <MR 状态 + head/merge sha> → smoke <n/n> → ci <结果 + 用时>
+             → ota <install_time + pass> → regression <n/n> → done
+basis:       <RUN>/evidence/*（repro/smoke/regression/fix/ota + 三张截图）、设备实测
+             （param get / bm dump sha256 / updater_result）、glab api
+unresolved:  <没演成的段 + 原因；设备离线就写离线>
+maintenance: <下次演示前要补的检查，必须可执行>
+```
+
+知识库里要补的是「可迁移的判断」，不是流水账：新发现的口径变化、被推翻的旧结论、工具坑。
 
 ## 降级矩阵
 
