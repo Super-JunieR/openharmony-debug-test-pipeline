@@ -153,7 +153,8 @@
     "runner_dir": "/mnt/d/ohos/XTS6.1/testcase/acts",
     "expect": "FAIL",
     "shot_dir": "D:\\ohos\\demo-shots",
-    "note": "report 段现场复现：先装修复前输入法（1001015），只跑原失败项 → 应当 FAIL，并截图；随后 fix 段装修复件（1001016）转绿。"
+    "note": "2026-12-09 用户决定：演示不再做修复前复现。本块仅作历史记录保留，演示窗口不要执行；report 段只贴历史失败报告、冒烟、OTA 后回归三张图。",
+    "demo_disabled": true
   },
   "ui": {
     "mr_link": {
