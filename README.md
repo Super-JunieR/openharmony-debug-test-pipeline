@@ -206,8 +206,9 @@ python3 scripts/verify_waiver_layout.py --exemption-dir <exemption目录> [--rec
 
 ## 七、版本与兼容
 
-运行时要求 DSH `>=0.2.1-rc.1 <0.3.0`（`engines.dsh`），构建基线 `0.2.1-rc.5`。
-已登记兼容的宿主版本见 `package.json` 的 `dsh.compatibility.dshReleases`（0.2.1-rc.1…rc.5、0.2.2-rc.1）。
+运行时要求 DSH `>=0.2.1-rc.1 <0.4.0`（`engines.dsh`），构建基线 `0.3.0-rc.2`。
+已登记兼容的宿主版本见 `package.json` 的 `dsh.compatibility.dshReleases`（0.2.1-rc.1…rc.5、0.2.2-rc.1、0.3.0-rc.2）。
+`0.3.0-rc.2` 已在隔离 profile 实装并启动验证；`0.2.x` 走同一份代码的兼容分支（子代理两代入参、`engines`/`peer` 范围均覆盖）。
 
 从 1.7.x 升级：`/pipeline reset` 后重新登记报告即可，旧状态文件仍可读。
 从 1.4.x 升级：profile 里旧的独立 GitLab 凭据插件依赖要删掉（自 1.5.0 起是本插件内嵌子组件）。

@@ -5,7 +5,7 @@ import { homedir } from "node:os";
 import { randomBytes } from "node:crypto";
 import { spawn, spawnSync } from "node:child_process";
 import { defineTool } from "@deepseek-ai/dsh-tools";
-//#region src/protocol.ts
+// src/protocol.ts
 /**
 * dsh-gitlab-credentials — shared protocol types and stable surface ids.
 *
@@ -30,8 +30,7 @@ const DEFAULT_MR_PREFERENCES = {
 	milestone: "",
 	removeSourceBranch: true
 };
-//#endregion
-//#region src/store.ts
+// src/store.ts
 /**
 * CredentialStore — the single on-disk source for GitLab tokens and MR
 * preferences. Atomic write, 0600 file / 0700 directory, same trust model as
@@ -167,8 +166,7 @@ var CredentialStore = class {
 		this.save();
 	}
 };
-//#endregion
-//#region src/loopback.ts
+// src/loopback.ts
 /** IPv4 127/8 predicate (four decimal octets, first == 127). */
 function isIPv4Loopback(v4) {
 	const parts = v4.split(".");
@@ -212,8 +210,7 @@ function isLoopbackRequest(request) {
 		return false;
 	}
 }
-//#endregion
-//#region src/which.ts
+// src/which.ts
 /**
 * Minimal PATH lookup for a binary name (avoids a shell dependency).
 *
@@ -243,8 +240,7 @@ function which(binary) {
 		}
 	}
 }
-//#endregion
-//#region src/glab.ts
+// src/glab.ts
 /**
 * GitLab + glab integration: token validation against the GitLab API and
 * glab CLI session sync (login -> read-back verification). The token is
@@ -520,8 +516,7 @@ async function glabVerify(host, expectedUser, options = {}) {
 		error: ""
 	};
 }
-//#endregion
-//#region src/routes.ts
+// src/routes.ts
 /** Cap on JSON request bodies (credentials + preferences are small). */
 const MAX_JSON_BODY_BYTES = 262144;
 /** One JSON response. */
@@ -579,6 +574,7 @@ function makeRoutes(deps) {
 	return { routes: [
 		{
 			kind: "exact",
+			auth: "anonymous",
 			path: `${API_PREFIX}/status`,
 			handler: async (req, res) => {
 				if (!guard(req, res, "GET")) return;
@@ -600,6 +596,7 @@ function makeRoutes(deps) {
 		},
 		{
 			kind: "exact",
+			auth: "anonymous",
 			path: `${API_PREFIX}/save`,
 			handler: async (req, res) => {
 				if (!guard(req, res, "POST")) return;
@@ -663,6 +660,7 @@ function makeRoutes(deps) {
 		},
 		{
 			kind: "exact",
+			auth: "anonymous",
 			path: `${API_PREFIX}/delete`,
 			handler: async (req, res) => {
 				if (!guard(req, res, "POST")) return;
@@ -683,6 +681,7 @@ function makeRoutes(deps) {
 		},
 		{
 			kind: "exact",
+			auth: "anonymous",
 			path: `${API_PREFIX}/mr-preferences`,
 			handler: async (req, res) => {
 				if (!guard(req, res, "POST")) return;
@@ -703,8 +702,7 @@ function makeRoutes(deps) {
 		}
 	] };
 }
-//#endregion
-//#region src/tools.ts
+// src/tools.ts
 /**
 * Agent tools: a read-only status surface for the credential store plus the
 * MR preferences gate (also read by the glab-mr-submit scripts). Tokens never
@@ -822,8 +820,7 @@ function gitlabCredStatusTool(store) {
 		}
 	});
 }
-//#endregion
-//#region src/mount-once.ts
+// src/mount-once.ts
 /**
 * Host single-instance guard (shared family pattern). Prevents double-mount
 * of the same package across bundle layers; the second apply is a no-op for
@@ -846,8 +843,7 @@ function mountOnce(packageName, fn) {
 		return fn(...args);
 	});
 }
-//#endregion
-//#region src/index.ts
+// src/index.ts
 /** Stable cordis plugin name. */
 const name = PLUGIN_ID;
 /** Services required before the surfaces can mount. */
@@ -934,5 +930,4 @@ function applyImpl(ctx, config) {
 	});
 	sync();
 }
-//#endregion
 export { CREDENTIALS_GUIDANCE, Config, SETTINGS_NAMESPACE, apply, inject, name };

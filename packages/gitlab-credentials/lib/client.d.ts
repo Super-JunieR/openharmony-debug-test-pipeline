@@ -3,10 +3,7 @@ window.__ModuleLoader__.load({ id: "@superjunier/dsh-gitlab-credentials", factor
 		var exports = module.exports;
 
 import { Context } from "@deepseek-ai/cordis";
-//#region src/client/panel.d.ts
 declare function GitlabSection(): React.JSX.Element;
-//#endregion
-//#region src/client/index.d.ts
 type ClientContext = Context & {
   slots: {
     inject: (name: string, mount: () => void) => void;
@@ -26,7 +23,6 @@ declare const inject: string[];
  * settings surface renders it, so registering on apply is safe.
  */
 declare function apply(ctx: ClientContext): void;
-//#endregion
 export { apply, inject };
 
 		return module.exports;

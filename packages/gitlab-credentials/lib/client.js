@@ -5,7 +5,7 @@ window.__ModuleLoader__.load({ id: "@superjunier/dsh-gitlab-credentials", factor
 Object.defineProperty(exports, Symbol.toStringTag, { value: "Module" });
 let react = require("react");
 let react_jsx_runtime = require("react/jsx-runtime");
-//#region src/client/api.ts
+// src/client/api.ts
 /** POST JSON helper with error extraction. */
 async function postJson(path, body) {
 	const response = await fetch(path, {
@@ -38,8 +38,7 @@ var GitlabApi = class {
 		return postJson("/api/dsh-gitlab-credentials/mr-preferences", { preferences });
 	}
 };
-//#endregion
-//#region src/client/panel.tsx
+// src/client/panel.tsx
 /**
 * Settings-page section content for dsh-gitlab-credentials: credential
 * management (per-host token save/validation + glab sync read-back) and MR
@@ -838,8 +837,7 @@ function GitlabSection() {
 		})] })]
 	});
 }
-//#endregion
-//#region src/client/index.ts
+// src/client/index.ts
 /** Required services: the slot host plus locale (if provided). */
 const inject = ["slots", "locale"];
 /** Stable section id (tab key) inside the settings page. */
@@ -861,7 +859,6 @@ function apply(ctx) {
 		console.warn("[dsh-gitlab-credentials] settings section mount failed:", error);
 	}
 }
-//#endregion
 exports.apply = apply;
 exports.inject = inject;
 

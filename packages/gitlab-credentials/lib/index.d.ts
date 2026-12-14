@@ -1,6 +1,5 @@
 import z from "schemastery";
 import { Context } from "@deepseek-ai/cordis";
-//#region src/index.d.ts
 /** Stable cordis plugin name. */
 declare const name = "gitlab-credentials";
 /** Services required before the surfaces can mount. */
@@ -36,5 +35,4 @@ declare const CREDENTIALS_GUIDANCE = "本机已安装 dsh-gitlab-credentials 插
 /** Stable once-guard per process (bundle re-apply is tolerated, double-mount is not). */
 declare const apply: typeof applyImpl;
 declare function applyImpl(ctx: Context, config?: Config): void;
-//#endregion
 export { CREDENTIALS_GUIDANCE, Config, SETTINGS_NAMESPACE, apply, inject, name };

@@ -144,7 +144,8 @@ python3 $DEMO/regression_fast.py --module <Module> --case '<Class#testCase>' \
 | done | 状态卡（`democtl status` 渲染成图） | 九段进度 + 每段截图 URL 一屏看完 |
 
 `report_shot.py` 会把 WSL 私有路径（`/home/cx/pack/...`）的报告先镜像到
-`D:\ohos\demo-shots\_mirror`，否则 headless Chrome 打不开 `\\wsl.localhost\...`
+`D:\ohos\demo-shots\_mirror`，否则 headless Chrome 打不开 WSL 的 UNC 路径
+（`//wsl.localhost/Ubuntu-22.04/...` 形态）
 （实测 `ERR_FILE_NOT_FOUND`）。`regression_fast.py --shot-dir` 也改成截报告页，
 设备连拍只在显式给 `--shot-burst` 时才发生。
 

@@ -80,6 +80,9 @@ export function makeRoutes(deps: CredentialRoutesDeps): { routes: WebRoute[] } {
   const routes: WebRoute[] = [
     {
       kind: 'exact',
+      // DSH 0.3.0 起具名路由默认 auth:'required'（要求存活 Peer）；这些路由一直
+      // 自己用 loopback-only 守卫，设为 anonymous 保持既有语义（来源检查仍由 Connection 执行）。
+      auth: 'anonymous',
       path: `${API_PREFIX}/status`,
       handler: async (req, res) => {
         if (!guard(req, res, 'GET')) return
@@ -97,6 +100,9 @@ export function makeRoutes(deps: CredentialRoutesDeps): { routes: WebRoute[] } {
     },
     {
       kind: 'exact',
+      // DSH 0.3.0 起具名路由默认 auth:'required'（要求存活 Peer）；这些路由一直
+      // 自己用 loopback-only 守卫，设为 anonymous 保持既有语义（来源检查仍由 Connection 执行）。
+      auth: 'anonymous',
       path: `${API_PREFIX}/save`,
       handler: async (req, res) => {
         if (!guard(req, res, 'POST')) return
@@ -156,6 +162,9 @@ export function makeRoutes(deps: CredentialRoutesDeps): { routes: WebRoute[] } {
     },
     {
       kind: 'exact',
+      // DSH 0.3.0 起具名路由默认 auth:'required'（要求存活 Peer）；这些路由一直
+      // 自己用 loopback-only 守卫，设为 anonymous 保持既有语义（来源检查仍由 Connection 执行）。
+      auth: 'anonymous',
       path: `${API_PREFIX}/delete`,
       handler: async (req, res) => {
         if (!guard(req, res, 'POST')) return
@@ -176,6 +185,9 @@ export function makeRoutes(deps: CredentialRoutesDeps): { routes: WebRoute[] } {
     },
     {
       kind: 'exact',
+      // DSH 0.3.0 起具名路由默认 auth:'required'（要求存活 Peer）；这些路由一直
+      // 自己用 loopback-only 守卫，设为 anonymous 保持既有语义（来源检查仍由 Connection 执行）。
+      auth: 'anonymous',
       path: `${API_PREFIX}/mr-preferences`,
       handler: async (req, res) => {
         if (!guard(req, res, 'POST')) return

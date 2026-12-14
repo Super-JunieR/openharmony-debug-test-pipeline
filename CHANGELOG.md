@@ -4,6 +4,37 @@
 
 ## [Unreleased]
 
+## [1.13.0] - 2026-12-15
+
+**支持 DSH `0.3.0-rc.2`：子代理入参两代自适应、路由认证语义、开发基线升级。**
+
+### 适配
+
+- `engines.dsh` / `dsh.engines.dsh`：`>=0.2.1-rc.1 <0.3.0` → `>=0.2.1-rc.1 <0.4.0`；
+  `dsh.compatibility.dshReleases` 登记 `0.3.0-rc.2`（内嵌凭据包同步）。
+- `mr-review-tool`：`ctx.subagents.startActivation` 按宿主代数自适应——`0.2.1-rc.x` /
+  `0.2.2-rc.1` 把请求体放在 `request` 下；`0.2.2-rc.2` 起（含 `0.3.0-rc.2`）把
+  `prompt` / `parent` / `agentOptions` 拍平到顶层；以 `SubagentService.rootOf` 是否存在区分。
+  不这样做时 `mr_review_six` 在 `0.2.2-rc.2+`（含 0.3.0）会因 `spec.request` 不存在直接失败。
+- `packages/gitlab-credentials` 路由显式 `auth: 'anonymous'`：DSH 0.3.0 起具名路由默认
+  `auth: 'required'`；这些路由一直自带 loopback-only 守卫，显式匿名保持原语义（来源检查仍由
+  Connection 执行）。内嵌凭据包版本升到 `0.1.9`。
+- 开发依赖升到 `0.3.0-rc.2`、`@deepseek-ai/cordis` 升到 `~4.2.0`；重建内嵌包的 `pnpm-lock.yaml`。
+
+### 修复
+
+- `skills/openharmony-demo-loop/SKILL.md`：`\wsl.localhost\...` 反斜杠 UNC 示例改为
+  `//wsl.localhost/...` 正斜杠形态，避免模型可见正文携带宿主反斜杠路径
+  （`test/wsl-paths.test.ts` 的既有断言因此失败）。
+
+### 测试与验证
+
+- `pnpm typecheck`（0.3.0-rc.2 类型）0 错；vitest 47；Python 测试全部通过。
+- 用 Node 24.22.3 + `@deepseek-ai/dsh@0.3.0-rc.2` 建隔离 profile 实装本包：
+  `dsh --profile ohweb --no-open` 正常启动，插件路由
+  `/api/dsh-gitlab-credentials/status` 返回 200（含本机凭据读取与 `glab` 探测）。
+- 子代理入参两代各有单测（旧版 `request` 包装 / 0.3.0 拍平）。
+
 ## [1.12.6] - 2026-12-08
 
 **演示模式改为 OTA 全程真刷，取消 lane 回放档。**
